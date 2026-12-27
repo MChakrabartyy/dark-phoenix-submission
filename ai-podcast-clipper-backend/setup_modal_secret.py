@@ -18,7 +18,6 @@ load_dotenv("../.env")
 # Create the secret with credentials from environment variables
 secret = modal.Secret.from_dict({
     "GEMINI_API_KEY": os.getenv("GEMINI_API_KEY"),
-    "AUTH_TOKEN": os.getenv("PROCESS_VIDEO_ENDPOINT_AUTH"),
     "AWS_ACCESS_KEY_ID": os.getenv("AWS_ACCESS_KEY_ID"),
     "AWS_SECRET_ACCESS_KEY": os.getenv("AWS_SECRET_ACCESS_KEY"),
     "AWS_REGION": os.getenv("AWS_REGION"),
@@ -29,7 +28,6 @@ print("Secret object created successfully!")
 print("")
 print("Loaded from environment variables:")
 print(f"  - GEMINI_API_KEY: {'✓ Set' if os.getenv('GEMINI_API_KEY') else '✗ Missing'}")
-print(f"  - AUTH_TOKEN: {'✓ Set' if os.getenv('PROCESS_VIDEO_ENDPOINT_AUTH') else '✗ Missing'}")
 print(f"  - AWS_ACCESS_KEY_ID: {'✓ Set' if os.getenv('AWS_ACCESS_KEY_ID') else '✗ Missing'}")
 print(f"  - AWS_SECRET_ACCESS_KEY: {'✓ Set' if os.getenv('AWS_SECRET_ACCESS_KEY') else '✗ Missing'}")
 print(f"  - AWS_REGION: {'✓ Set' if os.getenv('AWS_REGION') else '✗ Missing'}")

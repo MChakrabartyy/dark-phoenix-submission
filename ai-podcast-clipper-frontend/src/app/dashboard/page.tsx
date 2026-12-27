@@ -15,6 +15,7 @@ export default async function DashboardPage() {
   const userData = await db.user.findUniqueOrThrow({
     where: { id: session.user.id },
     select: {
+      approved: true,
       uploadedFiles: {
         where: {
           uploaded: true,
@@ -50,6 +51,10 @@ export default async function DashboardPage() {
   }));
 
   return (
-    <DashboardClient uploadedFiles={formattedFiles} clips={userData.clips} />
+    <DashboardClient
+      approved={userData.approved}
+      uploadedFiles={formattedFiles}
+      clips={userData.clips}
+    />
   );
 }

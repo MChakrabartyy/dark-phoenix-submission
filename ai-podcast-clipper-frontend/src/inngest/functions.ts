@@ -7,6 +7,12 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 
+const modalHeaders = {
+  "Content-Type": "application/json",
+  "Modal-Key": env.MODAL_PROXY_KEY,
+  "Modal-Secret": env.MODAL_PROXY_SECRET,
+};
+
 export const processVideo = inngest.createFunction(
   {
     id: "process-video",
@@ -24,7 +30,7 @@ export const processVideo = inngest.createFunction(
     };
 
     try {
-      const { userId, credits, s3Key, sourceUrl } = await step.run(
+      const { userId, credits, approved, s3Key, sourceUrl } = await step.run(
         "check-credits",
         async () => {
           const uploadedFile = await db.uploadedFile.findUniqueOrThrow({
@@ -36,6 +42,7 @@ export const processVideo = inngest.createFunction(
                 select: {
                   id: true,
                   credits: true,
+                  approved: true,
                 },
               },
               s3Key: true,
@@ -46,11 +53,14 @@ export const processVideo = inngest.createFunction(
           return {
             userId: uploadedFile.user.id,
             credits: uploadedFile.user.credits,
+            approved: uploadedFile.user.approved,
             s3Key: uploadedFile.s3Key,
             sourceUrl: uploadedFile.sourceUrl,
           };
         },
       );
+
+      if (!approved) throw new Error("This account is not approved");
 
       if (credits > 0) {
         await step.run("set-status-processing", async () => {
@@ -75,24 +85,25 @@ export const processVideo = inngest.createFunction(
           );
 
           if (!alreadyInS3) {
-            await step.fetch(env.YOUTUBE_DOWNLOAD_ENDPOINT, {
+            const downloadResponse = await step.fetch(env.YOUTUBE_DOWNLOAD_ENDPOINT, {
               method: "POST",
               body: JSON.stringify({ url: sourceUrl, s3_key: s3Key }),
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${env.PROCESS_VIDEO_ENDPOINT_AUTH}`,
-              },
+              headers: modalHeaders,
             });
+
+            // Without a video there is nothing to process, so don't start the GPU.
+            if (!downloadResponse.ok) {
+              throw new Error(
+                `download_youtube endpoint returned ${downloadResponse.status}`,
+              );
+            }
           }
         }
 
         const processResponse = await step.fetch(env.PROCESS_VIDEO_ENDPOINT, {
           method: "POST",
           body: JSON.stringify({ s3_key: s3Key }),
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${env.PROCESS_VIDEO_ENDPOINT_AUTH}`,
-          },
+          headers: modalHeaders,
         });
 
         // step.fetch resolves on any HTTP status - without this check a 5xx

@@ -100,12 +100,22 @@ python setup_modal_secret.py
 modal deploy main.py
 ```
 
-`modal deploy` prints the public endpoint URL. Paste that into
-`PROCESS_VIDEO_ENDPOINT` in `.env` and choose a value for
-`PROCESS_VIDEO_ENDPOINT_AUTH` (the frontend sends it as a bearer token; the
-backend checks it).
+`modal deploy` prints the two endpoint addresses. Paste them into
+`PROCESS_VIDEO_ENDPOINT` and `YOUTUBE_DOWNLOAD_ENDPOINT` in `.env`, and keep them
+out of Git. Then create a
+[proxy auth token](https://modal.com/settings/proxy-auth-tokens) and put its two
+halves in `MODAL_PROXY_KEY` and `MODAL_PROXY_SECRET`.
 
-### 4. Stripe webhook (optional, for credit purchases)
+### 4. Approve yourself
+
+New accounts can sign in but can't process videos until you approve them:
+
+```bash
+cd ai-podcast-clipper-frontend
+node approve-user.js you@example.com            # add --revoke to undo
+```
+
+### 5. Stripe webhook (optional, for credit purchases)
 
 For local development:
 
@@ -134,9 +144,21 @@ Copy the `whsec_…` secret it prints into `STRIPE_WEBHOOK_SECRET`.
 - All secrets — AWS keys, Stripe keys, database password, NextAuth secret,
   Modal endpoint token, Gemini key — live in a single `.env`. Rotate them by
   generating new values in their respective consoles and pasting back.
-- The Modal endpoint is protected by a shared bearer token
-  (`PROCESS_VIDEO_ENDPOINT_AUTH`); rotate it any time the frontend or
-  backend is redeployed by an untrusted party.
+- Both Modal endpoints use
+  [proxy auth](https://modal.com/docs/guide/webhook-proxy-auth): Modal checks the
+  token itself and refuses other requests before they reach this code. If a token
+  may have leaked, delete it in Modal and create a new one.
+- Each endpoint runs in at most one container, so requests queue instead of
+  starting more GPUs. Also set a
+  [workspace budget](https://modal.com/docs/guide/budgets).
+
+## Who pays
+
+Every video uses the GPU, storage and Gemini key of whoever deployed the app, not
+of the person who uploads it. So only accounts the owner approved can upload or
+process. Buying credits doesn't approve an account, because in Stripe's test mode
+anyone can "pay" with a test card. Everyone else can deploy their own copy with
+their own Modal, AWS and Gemini accounts, using the setup above.
 
 ## License
 

@@ -8,8 +8,7 @@ import time
 import uuid
 import boto3
 import cv2
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import HTTPException, status
 import ffmpegcv
 import modal
 import numpy as np
@@ -81,7 +80,6 @@ volume = modal.Volume.from_name(
 
 mount_path = "/root/.cache/torch"
 
-auth_scheme = HTTPBearer()
 
 
 def create_vertical_video(tracks, scores, pyframes_path, pyavi_path, audio_path, output_path, framerate=25):
@@ -362,7 +360,7 @@ def process_clip(base_dir: str, original_video_path: str, s3_key: str, start_tim
         subtitle_output_path, os.environ["S3_BUCKET_NAME"], output_s3_key)
 
 
-@app.cls(gpu="L40S", timeout=3600, retries=0, scaledown_window=20, secrets=[modal.Secret.from_name("ai-podcast-clipper-secret")], volumes={mount_path: volume})
+@app.cls(gpu="L40S", timeout=3600, retries=0, scaledown_window=20, max_containers=1, secrets=[modal.Secret.from_name("ai-podcast-clipper-secret")], volumes={mount_path: volume})
 class AiPodcastClipper:
     @modal.enter()
     def load_model(self):
@@ -487,13 +485,11 @@ class AiPodcastClipper:
         print(f"Identified moments response: ${response.text}")
         return response.text
 
-    @modal.fastapi_endpoint(method="POST")
-    def process_video(self, request: ProcessVideoRequest, token: HTTPAuthorizationCredentials = Depends(auth_scheme)):
+    # Modal checks the caller's proxy auth token itself, before the request
+    # reaches this class. A check in here would run only once the GPU is on.
+    @modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
+    def process_video(self, request: ProcessVideoRequest):
         s3_key = request.s3_key
-
-        if token.credentials != os.environ["AUTH_TOKEN"]:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
-                                detail="Incorrect bearer token", headers={"WWW-Authenticate": "Bearer"})
 
         run_id = str(uuid.uuid4())
         base_dir = pathlib.Path("/tmp") / run_id
@@ -542,10 +538,11 @@ class AiPodcastClipper:
 
 @app.function(
     timeout=1800,
+    max_containers=1,
     secrets=[modal.Secret.from_name("ai-podcast-clipper-secret")],
 )
-@modal.fastapi_endpoint(method="POST")
-def download_youtube(request: DownloadYouTubeRequest, token: HTTPAuthorizationCredentials = Depends(auth_scheme)):
+@modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
+def download_youtube(request: DownloadYouTubeRequest):
     """Download a YouTube video server-side and upload it to S3 under the
     caller-provided key, so the rest of the pipeline (Inngest -> process_video)
     works identically to a browser file upload. Runs on CPU - no GPU billing
@@ -553,10 +550,6 @@ def download_youtube(request: DownloadYouTubeRequest, token: HTTPAuthorizationCr
     which tolerates long downloads that would blow Vercel's serverless timeout.
     """
     import yt_dlp
-
-    if token.credentials != os.environ["AUTH_TOKEN"]:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
-                            detail="Incorrect bearer token", headers={"WWW-Authenticate": "Bearer"})
 
     run_id = str(uuid.uuid4())
     base_dir = pathlib.Path("/tmp") / run_id
@@ -633,7 +626,8 @@ def main():
 
     headers = {
         "Content-Type": "application/json",
-        "Authorization": "Bearer 123123"
+        "Modal-Key": os.environ["MODAL_PROXY_KEY"],
+        "Modal-Secret": os.environ["MODAL_PROXY_SECRET"],
     }
 
     response = requests.post(url, json=payload,

@@ -5,13 +5,17 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { revalidatePath } from "next/cache";
 import { env } from "~/env";
 import { inngest } from "~/inngest/client";
+import { requireApprovedUser } from "~/server/approval";
 import { auth } from "~/server/auth";
 import { db } from "~/server/db";
 
 export async function processVideo(uploadedFileId: string) {
+  const userId = await requireApprovedUser();
+
   const uploadedVideo = await db.uploadedFile.findUniqueOrThrow({
     where: {
       id: uploadedFileId,
+      userId,
     },
     select: {
       uploaded: true,

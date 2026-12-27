@@ -8,11 +8,10 @@ Live deployment of Dark Phoenix (AI podcast clipper), based on
 | Component | URL / identifier |
 |---|---|
 | Frontend (Vercel) | https://ai-podcast-clipper-frontend-gamma.vercel.app |
-| GPU processing endpoint (Modal) | `https://mchakrabartyy--ai-podcast-clipper-aipodcastclipper-proce-1e0be5.modal.run` (bearer-token protected) |
-| YouTube download endpoint (Modal, CPU) | `https://mchakrabartyy--ai-podcast-clipper-download-youtube.modal.run` (bearer-token protected) |
+| GPU processing and YouTube download endpoints | Modal, behind proxy auth. The addresses are kept in the environment variables only. |
 | Queue | Inngest Cloud (function `process-video`, event `process-video-events`) |
 | Database | Supabase Postgres (via Supavisor **session pooler**, port 5432) |
-| Storage | AWS S3, bucket `dark-phoenix-manisha-clips-090814040108-us-east-2-an` (us-east-2, private, CORS locked to the Vercel origin) |
+| Storage | AWS S3 (private, CORS locked to the Vercel origin) |
 | AI | Google Gemini API (`gemini-3-flash-preview`) |
 | Payments | Stripe **test mode** only |
 
@@ -40,8 +39,8 @@ Browser ── YouTube URL (new) ── server action creates DB row ──┤
 
 Single source of truth: repo-root `.env` (gitignored) from `.env.example`. In production,
 the same variables are set in Vercel project settings; the backend's subset lives in the
-Modal secret `ai-podcast-clipper-secret` (note: frontend `PROCESS_VIDEO_ENDPOINT_AUTH` =
-backend `AUTH_TOKEN`; the same bearer token also protects the download endpoint).
+Modal secret `ai-podcast-clipper-secret`. `MODAL_PROXY_KEY` and `MODAL_PROXY_SECRET` are the
+two halves of a Modal proxy auth token, and only the frontend needs them.
 `INNGEST_EVENT_KEY` / `INNGEST_SIGNING_KEY` are provisioned by the Inngest Vercel
 integration. Optional Modal secret key `YOUTUBE_COOKIES` (Netscape cookies.txt content)
 enables YouTube downloads from datacenter IPs (see Limitations).
@@ -57,7 +56,7 @@ enables YouTube downloads from datacenter IPs (see Limitations).
    multipart on `bucket/*`, ListBucket on the bucket). CORS `AllowedOrigins` = the deployed
    frontend origin, methods PUT/GET/HEAD.
 3. **Backend (Modal)**: `pip install modal && modal setup`, create the secret:
-   `modal secret create ai-podcast-clipper-secret GEMINI_API_KEY=... AUTH_TOKEN=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_REGION=... S3_BUCKET_NAME=...`
+   `modal secret create ai-podcast-clipper-secret GEMINI_API_KEY=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_REGION=... S3_BUCKET_NAME=...`
    (the checked-in `setup_modal_secret.py` only *prints* the values — it does not persist
    the secret). Model weights (`asd/pretrain_TalkSet.model`, 63MB, and
    `asd/model/faceDetector/s3fd/sfd_face.pth`, 90MB) are not in git; download once with
@@ -75,12 +74,23 @@ enables YouTube downloads from datacenter IPs (see Limitations).
    and redeploy — symptoms of stale keys are "Runs volume: 0" with rows stuck at "queued"
    (event key) or 401/"signature verification failed" on sync (signing key).
 6. **Reviewer access**: the seeded account (credentials in the submission email) has
-   credits granted directly in the database; Stripe stays in test mode and checkout is not
+   credits granted directly in the database and must be approved with
+   `node approve-user.js EMAIL`; Stripe stays in test mode and checkout is not
    required for review.
+
+## Moving an existing deployment to proxy auth
+
+1. Create a proxy auth token at https://modal.com/settings/proxy-auth-tokens.
+2. In Vercel, add `MODAL_PROXY_KEY` and `MODAL_PROXY_SECRET`.
+3. Run `npm run db:push`, which adds the `approved` column, and approve the accounts that
+   should keep access.
+4. Run `modal deploy main.py`, then deploy the frontend. Videos fail between the two.
+5. Remove `PROCESS_VIDEO_ENDPOINT_AUTH` from Vercel and `AUTH_TOKEN` from the Modal secret.
 
 ## Verification
 
-- Wrong bearer token against either Modal endpoint → 401.
+- A request to either Modal endpoint without the proxy auth token → 401 from Modal.
+- An account that is not approved can sign in, but can't upload or process.
 - `PUT /api/inngest` → `{"message":"Successfully registered"}`; Inngest dashboard shows the
   app synced with function `process-video`.
 - End-to-end: upload a short MP4 → row goes queued → processing → processed and clips
@@ -98,5 +108,5 @@ enables YouTube downloads from datacenter IPs (see Limitations).
   (see WRITE_UP.md).
 - Gemini free tier: 250K input tokens/min — the transcript is compacted before sending and
   429/503 responses are retried with backoff.
-- `modal run main.py` (the `local_entrypoint`) is upstream dev scaffolding with a hardcoded
-  test key; use the HTTP endpoints instead.
+- `modal run main.py` (the `local_entrypoint`) is upstream dev scaffolding and needs
+  `MODAL_PROXY_KEY` and `MODAL_PROXY_SECRET` in the environment.

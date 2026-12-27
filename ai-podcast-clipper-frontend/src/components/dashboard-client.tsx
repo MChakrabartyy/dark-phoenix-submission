@@ -32,9 +32,11 @@ import { useRouter } from "next/navigation";
 import { ClipDisplay } from "./clip-display";
 
 export function DashboardClient({
+  approved,
   uploadedFiles,
   clips,
 }: {
+  approved: boolean;
   uploadedFiles: {
     id: string;
     s3Key: string;
@@ -151,9 +153,11 @@ export function DashboardClient({
             Upload your podcast and get AI-generated clips instantly
           </p>
         </div>
-        <Link href="/dashboard/billing">
-          <Button>Buy Credits</Button>
-        </Link>
+        {approved && (
+          <Link href="/dashboard/billing">
+            <Button>Buy Credits</Button>
+          </Link>
+        )}
       </div>
 
       <Tabs defaultValue="upload">
@@ -171,6 +175,14 @@ export function DashboardClient({
               </CardDescription>
             </CardHeader>
             <CardContent>
+              {!approved && (
+                <p role="status" className="bg-muted mb-6 p-4 text-sm">
+                  Your account is waiting for approval. Processing runs on the
+                  owner&apos;s paid servers, so each account is approved by
+                  hand. To use your own accounts instead, follow the setup in
+                  the project&apos;s README.
+                </p>
+              )}
               <div className="border-input mb-6 border p-4">
                 <div className="mb-2 flex items-center gap-2">
                   <Link2 className="text-muted-foreground h-4 w-4" />
@@ -184,13 +196,13 @@ export function DashboardClient({
                     placeholder="https://www.youtube.com/watch?v=..."
                     value={youtubeUrl}
                     onChange={(e) => setYoutubeUrl(e.target.value)}
-                    disabled={submittingUrl}
+                    disabled={!approved || submittingUrl}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") void handleYouTubeSubmit();
                     }}
                   />
                   <Button
-                    disabled={!youtubeUrl.trim() || submittingUrl}
+                    disabled={!approved || !youtubeUrl.trim() || submittingUrl}
                     onClick={handleYouTubeSubmit}
                   >
                     {submittingUrl ? (
@@ -216,7 +228,7 @@ export function DashboardClient({
                 onDrop={handleDrop}
                 accept={{ "video/mp4": [".mp4"] }}
                 maxSize={500 * 1024 * 1024}
-                disabled={uploading}
+                disabled={!approved || uploading}
                 maxFiles={1}
               >
                 {(dropzone: DropzoneState) => (
@@ -231,7 +243,7 @@ export function DashboardClient({
                         className="cursor-pointer"
                         variant="default"
                         size="sm"
-                        disabled={uploading}
+                        disabled={!approved || uploading}
                       >
                         Select File
                       </Button>

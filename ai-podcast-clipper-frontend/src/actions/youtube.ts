@@ -2,7 +2,7 @@
 
 import { v4 as uuidv4 } from "uuid";
 import { db } from "~/server/db";
-import { auth } from "~/server/auth";
+import { requireApprovedUser } from "~/server/approval";
 import { processVideo } from "./generation";
 
 // Accepts youtube.com/watch?v=, youtu.be/, youtube.com/shorts/ and extracts the 11-char video id.
@@ -13,8 +13,7 @@ export async function submitYouTubeUrl(url: string): Promise<{
   success: boolean;
   error?: string;
 }> {
-  const session = await auth();
-  if (!session) throw new Error("Unauthorized");
+  const userId = await requireApprovedUser();
 
   const match = YOUTUBE_URL_REGEX.exec(url.trim());
   if (!match?.[1]) {
@@ -32,7 +31,7 @@ export async function submitYouTubeUrl(url: string): Promise<{
 
   const uploadedFile = await db.uploadedFile.create({
     data: {
-      userId: session.user.id,
+      userId,
       s3Key,
       displayName: `YouTube: ${youtubeVideoId}`,
       uploaded: false,
